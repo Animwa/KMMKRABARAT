@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
-import { ArrowRight, Eye, EyeOff, KeyRound, Lock, ShieldCheck } from "lucide-react";
+import { ArrowRight, Eye, EyeOff, Link2, Lock, ShieldCheck } from "lucide-react";
 import { UserRole } from "../types";
 
 const LOGO_SRC = "/assets/aistudio/logokmm_731c46a5.jpeg";
@@ -15,19 +15,14 @@ export function PinGateScreen({
   onSetupComplete,
   onAuthenticated,
 }: PinGateScreenProps) {
-  // Single-field login state
+  // Single-field login state (validated solely by Google Apps Script)
   const [pin, setPin] = useState("");
   const [showPin, setShowPin] = useState(false);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
-  // First-run automatic setup state
-  const [accessPin, setAccessPin] = useState("");
-  const [accessConfirm, setAccessConfirm] = useState("");
-  const [adminPin, setAdminPin] = useState("");
-  const [adminConfirm, setAdminConfirm] = useState("");
+  // One-time APPS_SCRIPT_URL setup state (only shown if server env is unset)
   const [appsScriptUrl, setAppsScriptUrl] = useState("");
-  const [showSetupPins, setShowSetupPins] = useState(false);
 
   const pinInputRef = useRef<HTMLInputElement>(null);
 
@@ -51,7 +46,12 @@ export function PinGateScreen({
         body: JSON.stringify({ pin: cleaned }),
       });
       const res = await response.json();
-      if (response.ok && res.status === "success" && res.token && (res.role === "admin" || res.role === "access")) {
+      if (
+        response.ok &&
+        res.status === "success" &&
+        res.token &&
+        (res.role === "admin" || res.role === "access")
+      ) {
         setPin("");
         onAuthenticated(res.token, res.role);
       } else {
@@ -69,27 +69,9 @@ export function PinGateScreen({
     e.preventDefault();
     if (submitting) return;
 
-    const cleanAccess = accessPin.trim();
-    const cleanAdmin = adminPin.trim();
-
-    if (cleanAccess.length < 6) {
-      setError("PIN Akses Masuk minimal 6 karakter.");
-      return;
-    }
-    if (cleanAccess !== accessConfirm.trim()) {
-      setError("Konfirmasi PIN Akses Masuk tidak cocok.");
-      return;
-    }
-    if (cleanAdmin.length < 8) {
-      setError("PIN Admin minimal 8 karakter.");
-      return;
-    }
-    if (cleanAdmin !== adminConfirm.trim()) {
-      setError("Konfirmasi PIN Admin tidak cocok.");
-      return;
-    }
-    if (cleanAccess === cleanAdmin) {
-      setError("PIN Akses Masuk dan PIN Admin harus berbeda.");
+    const cleanedUrl = appsScriptUrl.trim();
+    if (!cleanedUrl.startsWith("https://script.google.com/macros/s/")) {
+      setError("URL Apps Script harus diawali https://script.google.com/macros/s/...");
       return;
     }
 
@@ -99,22 +81,14 @@ export function PinGateScreen({
       const response = await fetch("/api/auth/setup", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          accessPin: cleanAccess,
-          adminPin: cleanAdmin,
-          ...(appsScriptUrl.trim() ? { appsScriptUrl: appsScriptUrl.trim() } : {}),
-        }),
+        body: JSON.stringify({ appsScriptUrl: cleanedUrl }),
       });
       const res = await response.json();
       if (response.ok && res.status === "success") {
-        setAccessPin("");
-        setAccessConfirm("");
-        setAdminPin("");
-        setAdminConfirm("");
         setAppsScriptUrl("");
         onSetupComplete();
       } else {
-        setError(res.message || "Gagal menyimpan konfigurasi PIN.");
+        setError(res.message || "Gagal menyimpan URL Apps Script.");
       }
     } catch {
       setError("Koneksi ke server gagal. Coba beberapa saat lagi.");
@@ -145,7 +119,7 @@ export function PinGateScreen({
             </h1>
             <p className="text-xs sm:text-sm text-slate-600 mt-1.5 leading-relaxed max-w-xs">
               {setupRequired
-                ? "Pengaturan awal keamanan portal: tentukan kedua kode akses untuk mengaktifkan aplikasi."
+                ? "Hubungkan server Google Apps Script untuk mengaktifkan autentikasi portal."
                 : "Masukkan PIN untuk mengakses portal informasi dan koordinasi."}
             </p>
           </div>
@@ -155,122 +129,31 @@ export function PinGateScreen({
               <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 flex items-start gap-2.5 text-xs text-amber-900">
                 <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" />
                 <span>
-                  Halaman inisialisasi otomatis ini hanya muncul satu kali dan akan terkunci setelah
-                  kedua PIN tersimpan sebagai hash aman di server.
+                  Validasi PIN dikelola terpusat di Google Apps Script. Cukup masukkan URL Web App
+                  Apps Script Anda satu kali di sini (atau melalui Environment Variables{" "}
+                  <code className="font-bold">APPS_SCRIPT_URL</code>).
                 </span>
               </div>
 
-              <div className="space-y-3">
-                <div>
-                  <label
-                    htmlFor="setup-access-pin"
-                    className="block text-xs font-bold text-slate-700 mb-1"
-                  >
-                    PIN Akses Masuk (min. 6 karakter)
-                  </label>
-                  <input
-                    id="setup-access-pin"
-                    type={showSetupPins ? "text" : "password"}
-                    required
-                    minLength={6}
-                    maxLength={128}
-                    autoComplete="new-password"
-                    value={accessPin}
-                    onChange={(e) => setAccessPin(e.target.value)}
-                    placeholder="Untuk anggota (tanpa akses monitoring)"
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-emerald-700 outline-none bg-slate-50"
-                  />
-                </div>
-                <div>
-                  <label
-                    htmlFor="setup-access-confirm"
-                    className="block text-xs font-semibold text-slate-600 mb-1"
-                  >
-                    Ulangi PIN Akses Masuk
-                  </label>
-                  <input
-                    id="setup-access-confirm"
-                    type={showSetupPins ? "text" : "password"}
-                    required
-                    minLength={6}
-                    maxLength={128}
-                    autoComplete="new-password"
-                    value={accessConfirm}
-                    onChange={(e) => setAccessConfirm(e.target.value)}
-                    placeholder="Konfirmasi PIN Akses"
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-emerald-700 outline-none bg-slate-50"
-                  />
-                </div>
-
-                <div className="border-t border-slate-200 pt-3">
-                  <label
-                    htmlFor="setup-admin-pin"
-                    className="block text-xs font-bold text-emerald-950 mb-1"
-                  >
-                    PIN Admin (min. 8 karakter)
-                  </label>
-                  <input
-                    id="setup-admin-pin"
-                    type={showSetupPins ? "text" : "password"}
-                    required
-                    minLength={8}
-                    maxLength={128}
-                    autoComplete="new-password"
-                    value={adminPin}
-                    onChange={(e) => setAdminPin(e.target.value)}
-                    placeholder="Akses penuh + monitoring & kelola data"
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-emerald-700 outline-none bg-slate-50"
-                  />
-                </div>
-                <div>
-                  <label
-                    htmlFor="setup-admin-confirm"
-                    className="block text-xs font-semibold text-slate-600 mb-1"
-                  >
-                    Ulangi PIN Admin
-                  </label>
-                  <input
-                    id="setup-admin-confirm"
-                    type={showSetupPins ? "text" : "password"}
-                    required
-                    minLength={8}
-                    maxLength={128}
-                    autoComplete="new-password"
-                    value={adminConfirm}
-                    onChange={(e) => setAdminConfirm(e.target.value)}
-                    placeholder="Konfirmasi PIN Admin"
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-emerald-700 outline-none bg-slate-50"
-                  />
-                </div>
-                <div className="border-t border-slate-200 pt-3">
-                  <label
-                    htmlFor="setup-script-url"
-                    className="block text-xs font-bold text-slate-700 mb-1"
-                  >
-                    URL Web App Apps Script (opsional bila sudah di Secrets)
-                  </label>
-                  <input
-                    id="setup-script-url"
-                    type="url"
-                    maxLength={2048}
-                    autoComplete="off"
-                    value={appsScriptUrl}
-                    onChange={(e) => setAppsScriptUrl(e.target.value)}
-                    placeholder="https://script.google.com/macros/s/.../exec"
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-emerald-700 outline-none bg-slate-50"
-                  />
-                </div>
-              </div>
-
-              <label className="inline-flex items-center gap-2 text-xs text-slate-600 cursor-pointer select-none">
+              <div>
+                <label
+                  htmlFor="setup-script-url"
+                  className="block text-xs font-bold text-slate-700 mb-1"
+                >
+                  URL Web App Google Apps Script
+                </label>
                 <input
-                  type="checkbox"
-                  checked={showSetupPins}
-                  onChange={(e) => setShowSetupPins(e.target.checked)}
-                  className="rounded border-slate-300 text-emerald-800 focus:ring-emerald-700"
+                  id="setup-script-url"
+                  type="url"
+                  required
+                  maxLength={2048}
+                  autoComplete="off"
+                  value={appsScriptUrl}
+                  onChange={(e) => setAppsScriptUrl(e.target.value)}
+                  placeholder="https://script.google.com/macros/s/.../exec"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-emerald-700 outline-none bg-slate-50"
                 />
-                Tampilkan karakter PIN
-              </label>
+              </div>
 
               {error && (
                 <p
@@ -286,8 +169,8 @@ export function PinGateScreen({
                 disabled={submitting}
                 className="w-full py-3 px-4 rounded-xl bg-emerald-900 hover:bg-emerald-800 text-white font-bold text-sm shadow-lg transition flex items-center justify-center gap-2 min-h-[2.85rem] disabled:opacity-65"
               >
-                <KeyRound className="w-4 h-4" />
-                <span>{submitting ? "Menyimpan..." : "Aktifkan Keamanan 2 PIN"}</span>
+                <Link2 className="w-4 h-4" />
+                <span>{submitting ? "Menyimpan..." : "Simpan Koneksi"}</span>
               </button>
             </form>
           ) : (

@@ -428,7 +428,7 @@ export default function App() {
           setupRequired={setupRequired}
           onSetupComplete={() => {
             setSetupRequired(false);
-            showToast("Keamanan 2 PIN aktif. Silakan masuk menggunakan salah satu PIN.", "success");
+            showToast("Koneksi server aktif. Silakan masuk menggunakan PIN.", "success");
           }}
           onAuthenticated={handleAuthenticated}
         />
@@ -1313,7 +1313,6 @@ export default function App() {
           onLogout={handleLogout}
           onSessionExpired={handleSessionExpired}
           onRefreshData={() => fetchAllData()}
-          onTokenUpdate={(nextToken) => setAuthToken(nextToken)}
           onToast={showToast}
           onConfirm={showConfirm}
         />

@@ -1,11 +1,10 @@
 import {
   ApiRequest,
   ApiResponse,
-  fetchAppsScriptData,
+  extractBearerToken,
+  fetchAppsScriptDataByToken,
   filterDataByRole,
-  getAppsScriptUrl,
   setSecurityHeaders,
-  verifyRequestSession,
 } from "./_lib/core.js";
 
 export default async function handler(req: ApiRequest, res: ApiResponse) {
@@ -15,8 +14,8 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     return;
   }
 
-  const session = verifyRequestSession(req);
-  if (!session) {
+  const token = extractBearerToken(req);
+  if (!token) {
     res.status(401).json({
       status: "error",
       code: "UNAUTHORIZED",
@@ -25,28 +24,22 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     return;
   }
 
-  if (!getAppsScriptUrl()) {
-    res.status(503).json({
+  const result = await fetchAppsScriptDataByToken(token);
+  if (!result.ok) {
+    res.status(result.statusCode).json({
       status: "error",
-      message: "APPS_SCRIPT_URL belum diatur di Environment Variables Vercel.",
+      code: result.code,
+      message: result.message,
     });
     return;
   }
 
-  try {
-    const rawData = await fetchAppsScriptData(session.gasToken);
-    const scopedData = filterDataByRole(rawData, session.role);
-    res.status(200).json({
-      status: "success",
-      role: session.role,
-      data: scopedData,
-      updatedAt: Date.now(),
-    });
-  } catch (err) {
-    res.status(502).json({
-      status: "error",
-      message:
-        err instanceof Error ? err.message : "Tidak dapat memuat data dari server database.",
-    });
-  }
+  // Lapisan ganda privasi: filter kembali berdasarkan role resmi dari Apps Script
+  const scopedData = filterDataByRole(result.data, result.role);
+  res.status(200).json({
+    status: "success",
+    role: result.role,
+    data: scopedData,
+    updatedAt: Date.now(),
+  });
 }

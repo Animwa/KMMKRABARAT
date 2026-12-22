@@ -3,12 +3,12 @@ import {
   ApiResponse,
   SHEET_FIELD_RULES,
   SheetName,
+  extractBearerToken,
   getAppsScriptUrl,
   neutralizeFormula,
   normalizeAdminRecord,
   parseJsonBody,
   setSecurityHeaders,
-  verifyRequestSession,
 } from "../_lib/core.js";
 
 export default async function handler(req: ApiRequest, res: ApiResponse) {
@@ -18,20 +18,12 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     return;
   }
 
-  const session = verifyRequestSession(req);
-  if (!session) {
+  const token = extractBearerToken(req);
+  if (!token) {
     res.status(401).json({
       status: "error",
       code: "UNAUTHORIZED",
       message: "Sesi berakhir. Silakan masukkan PIN kembali.",
-    });
-    return;
-  }
-  if (session.role !== "admin") {
-    res.status(403).json({
-      status: "error",
-      code: "FORBIDDEN",
-      message: "Akses ditolak. Diperlukan PIN Admin.",
     });
     return;
   }
@@ -58,18 +50,8 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     return;
   }
 
-  if (!session.gasToken) {
-    res.status(409).json({
-      status: "error",
-      code: "SCRIPT_AUTH_REQUIRED",
-      message:
-        "Sesi tulis Google Sheets belum tersambung. Masukkan PIN Admin Apps Script pada panel admin.",
-    });
-    return;
-  }
-
   const payload: Record<string, unknown> = {
-    token: session.gasToken,
+    token,
     action,
     sheet,
   };
@@ -111,10 +93,18 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     }
     const result = await upstream.json();
     if (result?.code === "UNAUTHORIZED") {
-      res.status(409).json({
+      res.status(401).json({
         status: "error",
-        code: "SCRIPT_AUTH_REQUIRED",
-        message: "Token tulis Google Sheets kedaluwarsa. Sambungkan ulang PIN Apps Script.",
+        code: "UNAUTHORIZED",
+        message: "Sesi berakhir atau tidak valid. Silakan masukkan PIN kembali.",
+      });
+      return;
+    }
+    if (result?.code === "FORBIDDEN") {
+      res.status(403).json({
+        status: "error",
+        code: "FORBIDDEN",
+        message: "Akses ditolak. Diperlukan PIN Admin.",
       });
       return;
     }

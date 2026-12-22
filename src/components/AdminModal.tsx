@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
-import { KeyRound, X } from "lucide-react";
+import { X } from "lucide-react";
 import {
   ADMIN_FIELD_CONFIGS,
   ADMIN_TABS,
@@ -19,7 +19,6 @@ interface AdminPanelModalProps {
   onLogout: () => void;
   onSessionExpired: () => void;
   onRefreshData: () => Promise<boolean>;
-  onTokenUpdate?: (nextToken: string) => void;
   onToast: (message: string, type?: ToastType) => void;
   onConfirm: (message: string) => Promise<boolean>;
 }
@@ -33,7 +32,6 @@ export function AdminPanelModal({
   onLogout,
   onSessionExpired,
   onRefreshData,
-  onTokenUpdate,
   onToast,
   onConfirm,
 }: AdminPanelModalProps) {
@@ -44,10 +42,6 @@ export function AdminPanelModal({
   const [mutationPending, setMutationPending] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
-  const [needsScriptSync, setNeedsScriptSync] = useState(false);
-  const [scriptPin, setScriptPin] = useState("");
-  const [syncingScript, setSyncingScript] = useState(false);
-
   const titleRef = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
@@ -57,8 +51,6 @@ export function AdminPanelModal({
     setEditId("");
     setFormValues({});
     setMobileView("form");
-    setNeedsScriptSync(false);
-    setScriptPin("");
   }, [open]);
 
   useEffect(() => {
@@ -100,41 +92,6 @@ export function AdminPanelModal({
     setFormValues(nextValues);
   };
 
-  const handleSyncScriptPin = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!scriptPin.trim() || syncingScript) return;
-    setSyncingScript(true);
-    try {
-      const response = await fetch("/api/admin/sync-token", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${authToken}`,
-        },
-        body: JSON.stringify({ pin: scriptPin.trim() }),
-      });
-      const res = await response.json();
-      if (response.status === 401 && res.code === "UNAUTHORIZED") {
-        onSessionExpired();
-        return;
-      }
-      if (response.ok && res.status === "success") {
-        if (typeof res.token === "string" && onTokenUpdate) {
-          onTokenUpdate(res.token);
-        }
-        setNeedsScriptSync(false);
-        setScriptPin("");
-        onToast(res.message || "Koneksi tulis Google Sheets aktif.", "success");
-      } else {
-        onToast(res.message || "PIN tidak cocok dengan Google Apps Script.", "error");
-      }
-    } catch {
-      onToast("Koneksi gagal. Silakan coba kembali.", "error");
-    } finally {
-      setSyncingScript(false);
-    }
-  };
-
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (mutationPending) return;
@@ -171,11 +128,6 @@ export function AdminPanelModal({
       const res = await response.json();
       if (response.status === 401) {
         onSessionExpired();
-        return;
-      }
-      if (res.code === "SCRIPT_AUTH_REQUIRED") {
-        setNeedsScriptSync(true);
-        onToast(res.message || "Sambungkan PIN Admin Apps Script terlebih dahulu.", "error");
         return;
       }
       if (response.ok && res.status === "success") {
@@ -220,11 +172,6 @@ export function AdminPanelModal({
       const res = await response.json();
       if (response.status === 401) {
         onSessionExpired();
-        return;
-      }
-      if (res.code === "SCRIPT_AUTH_REQUIRED") {
-        setNeedsScriptSync(true);
-        onToast(res.message || "Sambungkan PIN Admin Apps Script terlebih dahulu.", "error");
         return;
       }
       if (response.ok && res.status === "success") {
@@ -288,38 +235,6 @@ export function AdminPanelModal({
             </button>
           </div>
         </div>
-
-        {needsScriptSync && (
-          <form
-            onSubmit={handleSyncScriptPin}
-            className="bg-amber-50 border-b border-amber-200 px-4 sm:px-6 py-3 flex flex-col sm:flex-row sm:items-center gap-2.5 shrink-0"
-          >
-            <div className="flex items-center gap-2 text-xs text-amber-950 font-medium flex-1 min-w-0">
-              <KeyRound className="w-4 h-4 text-amber-700 shrink-0" />
-              <span>
-                Masukkan PIN Admin Google Apps Script untuk mengaktifkan penyimpanan ke Spreadsheet:
-              </span>
-            </div>
-            <div className="flex items-center gap-2">
-              <input
-                type="password"
-                required
-                maxLength={128}
-                placeholder="PIN Apps Script..."
-                value={scriptPin}
-                onChange={(e) => setScriptPin(e.target.value)}
-                className="px-3 py-2 rounded-lg border border-amber-300 bg-white text-xs focus:ring-2 focus:ring-amber-500 outline-none min-w-[10rem]"
-              />
-              <button
-                type="submit"
-                disabled={syncingScript}
-                className="px-3 py-2 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold whitespace-nowrap disabled:opacity-60 min-h-[2.4rem]"
-              >
-                {syncingScript ? "Menyambung..." : "Sambungkan"}
-              </button>
-            </div>
-          </form>
-        )}
 
         <div
           className="border-b border-slate-200 bg-slate-50 px-4 sm:px-6 flex overflow-x-auto gap-4 shrink-0"

@@ -30,13 +30,19 @@ export interface ApiResponse {
   end: () => void;
 }
 
-export interface VerifiedSession {
+export interface AppsScriptLoginResult {
+  ok: true;
   role: UserRole;
-  exp: number;
-  gasToken?: string;
+  token: string;
+  message: string;
 }
 
-const SESSION_TTL_MS = 60 * 60 * 1000; // 1 hour
+export interface AppsScriptLoginFailure {
+  ok: false;
+  statusCode: number;
+  code: string;
+  message: string;
+}
 
 export const SHEET_FIELD_RULES: Record<SheetName, Record<string, FieldRule>> = {
   Pengurus: {
@@ -99,14 +105,6 @@ export function parseJsonBody(req: ApiRequest): Record<string, unknown> {
   return {};
 }
 
-export function getEnvConfig() {
-  const accessPin = (process.env.ACCESS_PIN || "").trim();
-  const adminPin = (process.env.ADMIN_PIN || "").trim();
-  const appsScriptUrl = getAppsScriptUrl();
-  const configured = accessPin.length > 0 && adminPin.length > 0;
-  return { accessPin, adminPin, appsScriptUrl, configured };
-}
-
 export function getAppsScriptUrl(): string | null {
   const candidate = (process.env.APPS_SCRIPT_URL || "").trim();
   if (!candidate) return null;
@@ -125,110 +123,18 @@ export function getAppsScriptUrl(): string | null {
   return null;
 }
 
-function getMasterKey(): Buffer | null {
-  const explicit = (process.env.SESSION_SECRET || "").trim();
-  const accessPin = (process.env.ACCESS_PIN || "").trim();
-  const adminPin = (process.env.ADMIN_PIN || "").trim();
-  const seed = explicit || (accessPin && adminPin ? `${adminPin}:${accessPin}:kmm-v1` : "");
-  if (!seed) return null;
-  return crypto.createHash("sha256").update(seed).digest();
+export function isValidAppsScriptToken(token: unknown): token is string {
+  if (typeof token !== "string") return false;
+  const clean = token.trim();
+  return clean.length >= 60 && clean.length <= 80 && /^[a-f0-9-]+$/i.test(clean);
 }
 
-function hashPin(pin: string, salt: string): string {
-  return crypto.scryptSync(pin, salt, 64).toString("hex");
-}
-
-function safeComparePlain(a: string, b: string): boolean {
-  const salt = "kmm-vercel-pin-salt";
-  const bufA = Buffer.from(hashPin(a, salt), "hex");
-  const bufB = Buffer.from(hashPin(b, salt), "hex");
-  if (bufA.length !== bufB.length || bufA.length === 0) return false;
-  return crypto.timingSafeEqual(bufA, bufB);
-}
-
-export function verifyPinRole(rawPin: string): UserRole | null {
-  const pin = rawPin.trim();
-  if (!pin || pin.length > 128) return null;
-  const { accessPin, adminPin, configured } = getEnvConfig();
-  if (!configured) return null;
-  const isAdmin = safeComparePlain(pin, adminPin);
-  const isAccess = safeComparePlain(pin, accessPin);
-  if (isAdmin) return "admin";
-  if (isAccess) return "access";
-  return null;
-}
-
-function encryptGasToken(gasToken: string, key: Buffer): string {
-  const iv = crypto.randomBytes(12);
-  const cipher = crypto.createCipheriv("aes-256-gcm", key, iv);
-  const encrypted = Buffer.concat([cipher.update(gasToken, "utf8"), cipher.final()]);
-  const tag = cipher.getAuthTag();
-  return [iv.toString("base64url"), tag.toString("base64url"), encrypted.toString("base64url")].join(".");
-}
-
-function decryptGasToken(sealed: string, key: Buffer): string | undefined {
-  try {
-    const [ivB64, tagB64, dataB64] = sealed.split(".");
-    if (!ivB64 || !tagB64 || !dataB64) return undefined;
-    const decipher = crypto.createDecipheriv("aes-256-gcm", key, Buffer.from(ivB64, "base64url"));
-    decipher.setAuthTag(Buffer.from(tagB64, "base64url"));
-    const decrypted = Buffer.concat([
-      decipher.update(Buffer.from(dataB64, "base64url")),
-      decipher.final(),
-    ]);
-    return decrypted.toString("utf8");
-  } catch {
-    return undefined;
-  }
-}
-
-export function createSessionToken(role: UserRole, gasToken?: string): string | null {
-  const key = getMasterKey();
-  if (!key) return null;
-  const payload: { role: UserRole; exp: number; g?: string } = {
-    role,
-    exp: Date.now() + SESSION_TTL_MS,
-  };
-  if (gasToken) {
-    payload.g = encryptGasToken(gasToken, key);
-  }
-  const encoded = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
-  const sig = crypto.createHmac("sha256", key).update(encoded).digest("base64url");
-  return `${encoded}.${sig}`;
-}
-
-export function verifyRequestSession(req: ApiRequest): VerifiedSession | null {
-  const key = getMasterKey();
-  if (!key) return null;
+export function extractBearerToken(req: ApiRequest): string | null {
   const authHeader = req.headers.authorization;
   const headerStr = Array.isArray(authHeader) ? authHeader[0] : authHeader;
   if (typeof headerStr !== "string" || !headerStr.startsWith("Bearer ")) return null;
   const token = headerStr.slice(7).trim();
-  const parts = token.split(".");
-  if (parts.length !== 2) return null;
-  const [encoded, sig] = parts;
-  if (!encoded || !sig) return null;
-
-  const expectedSig = crypto.createHmac("sha256", key).update(encoded).digest("base64url");
-  const sigBuf = Buffer.from(sig, "utf8");
-  const expectedBuf = Buffer.from(expectedSig, "utf8");
-  if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) {
-    return null;
-  }
-
-  try {
-    const parsed = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8")) as {
-      role?: string;
-      exp?: number;
-      g?: string;
-    };
-    if (parsed.role !== "admin" && parsed.role !== "access") return null;
-    if (typeof parsed.exp !== "number" || parsed.exp <= Date.now()) return null;
-    const gasToken = typeof parsed.g === "string" ? decryptGasToken(parsed.g, key) : undefined;
-    return { role: parsed.role, exp: parsed.exp, gasToken };
-  } catch {
-    return null;
-  }
+  return isValidAppsScriptToken(token) ? token : null;
 }
 
 export function sanitizeText(value: unknown): string {
@@ -297,6 +203,7 @@ export function filterDataByRole(rawData: unknown, role: UserRole): Record<strin
     panitia: cleanRows(obj.panitia, ["ID", "NamaKegiatan", "DaftarPanitia", "Keterangan"]),
   };
 
+  // Privasi ketat: properti monitoring hanya ditambahkan jika Apps Script mengonfirmasi role admin
   if (role === "admin") {
     payload.monitoring = cleanRows(obj.monitoring, ["ID", "Kegiatan", "Link"]).filter((row) =>
       Boolean(row.Link)
@@ -356,59 +263,146 @@ export function normalizeAdminRecord(
   return { ok: true, record: normalized };
 }
 
-export async function tryAppsScriptLogin(pin: string): Promise<string | undefined> {
+export function hashClientKey(rawIp: string): string {
+  return crypto.createHash("sha256").update(rawIp).digest("hex").slice(0, 16);
+}
+
+export async function loginWithAppsScript(
+  rawPin: string
+): Promise<AppsScriptLoginResult | AppsScriptLoginFailure> {
   const scriptUrl = getAppsScriptUrl();
-  if (!scriptUrl) return undefined;
+  if (!scriptUrl) {
+    return {
+      ok: false,
+      statusCode: 503,
+      code: "MISSING_CONFIG",
+      message: "APPS_SCRIPT_URL belum diatur di Environment Variables Vercel.",
+    };
+  }
+
+  const pin = rawPin.trim();
+  if (!pin || pin.length > 128) {
+    return {
+      ok: false,
+      statusCode: 400,
+      code: "INVALID_PIN",
+      message: "PIN tidak valid. Periksa kembali lalu coba lagi.",
+    };
+  }
+
   try {
     const res = await fetch(scriptUrl, {
       method: "POST",
       headers: { "Content-Type": "text/plain;charset=utf-8" },
       body: JSON.stringify({ action: "login", pin }),
     });
-    if (!res.ok) return undefined;
-    const data = await res.json();
-    if (data && data.status === "success" && typeof data.token === "string") {
-      return data.token;
+    if (!res.ok) {
+      return {
+        ok: false,
+        statusCode: 502,
+        code: "UPSTREAM_ERROR",
+        message: "Server autentikasi Google Apps Script sedang tidak dapat dijangkau.",
+      };
     }
+    const data = await res.json();
+    if (
+      data &&
+      data.status === "success" &&
+      (data.role === "admin" || data.role === "access") &&
+      isValidAppsScriptToken(data.token)
+    ) {
+      return {
+        ok: true,
+        role: data.role,
+        token: data.token.trim(),
+        message: data.role === "admin" ? "Akses Admin aktif." : "Berhasil masuk.",
+      };
+    }
+
+    if (data?.code === "LOCKED") {
+      return {
+        ok: false,
+        statusCode: 429,
+        code: "LOCKED",
+        message: data.message || "Terlalu banyak percobaan gagal. Coba kembali dalam 15 menit.",
+      };
+    }
+
+    return {
+      ok: false,
+      statusCode: 401,
+      code: "INVALID_PIN",
+      message: data?.message || "PIN tidak valid. Periksa kembali lalu coba lagi.",
+    };
   } catch {
-    return undefined;
+    return {
+      ok: false,
+      statusCode: 502,
+      code: "UPSTREAM_ERROR",
+      message: "Koneksi ke server autentikasi gagal. Silakan coba lagi.",
+    };
   }
-  return undefined;
 }
 
-export async function fetchAppsScriptData(gasToken?: string): Promise<unknown> {
+export async function fetchAppsScriptDataByToken(
+  token: string
+): Promise<
+  | { ok: true; role: UserRole; data: unknown }
+  | { ok: false; statusCode: number; code: string; message: string }
+> {
   const scriptUrl = getAppsScriptUrl();
   if (!scriptUrl) {
-    throw new Error("APPS_SCRIPT_URL belum diatur di Environment Variables Vercel.");
+    return {
+      ok: false,
+      statusCode: 503,
+      code: "MISSING_CONFIG",
+      message: "APPS_SCRIPT_URL belum diatur di Environment Variables Vercel.",
+    };
   }
 
-  if (gasToken) {
-    try {
-      const postRes = await fetch(scriptUrl, {
-        method: "POST",
-        headers: { "Content-Type": "text/plain;charset=utf-8" },
-        body: JSON.stringify({ action: "getData", token: gasToken }),
-      });
-      if (postRes.ok) {
-        const parsed = await postRes.json();
-        if (parsed && parsed.status === "success" && parsed.data) {
-          return parsed.data;
-        }
-      }
-    } catch {
-      // Fallback ke GET bila deployment Apps Script versi lama
+  try {
+    const postRes = await fetch(scriptUrl, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify({ action: "getData", token }),
+    });
+    if (!postRes.ok) {
+      return {
+        ok: false,
+        statusCode: 502,
+        code: "UPSTREAM_ERROR",
+        message: "Server Google Sheets tidak dapat dijangkau.",
+      };
     }
+    const parsed = await postRes.json();
+    if (parsed?.code === "UNAUTHORIZED") {
+      return {
+        ok: false,
+        statusCode: 401,
+        code: "UNAUTHORIZED",
+        message: parsed.message || "Sesi berakhir atau tidak valid. Silakan masukkan PIN kembali.",
+      };
+    }
+    if (
+      parsed &&
+      parsed.status === "success" &&
+      parsed.data &&
+      (parsed.role === "admin" || parsed.role === "access")
+    ) {
+      return { ok: true, role: parsed.role, data: parsed.data };
+    }
+    return {
+      ok: false,
+      statusCode: 502,
+      code: "INVALID_RESPONSE",
+      message: "Format respons Google Apps Script tidak sesuai.",
+    };
+  } catch {
+    return {
+      ok: false,
+      statusCode: 502,
+      code: "UPSTREAM_ERROR",
+      message: "Tidak dapat memuat data dari server database.",
+    };
   }
-
-  const getRes = await fetch(scriptUrl, { method: "GET", cache: "no-store" });
-  if (!getRes.ok) throw new Error("Server Google Sheets tidak dapat dijangkau.");
-  const result = await getRes.json();
-  if (result && result.status === "success" && result.data) {
-    return result.data;
-  }
-  throw new Error(
-    result?.authRequired
-      ? "Backend Apps Script memerlukan autentikasi token. Pastikan PIN sesuai dengan Script Properties."
-      : "Format data server tidak valid."
-  );
 }
