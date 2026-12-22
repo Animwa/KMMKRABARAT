@@ -19,6 +19,7 @@ interface AdminPanelModalProps {
   onLogout: () => void;
   onSessionExpired: () => void;
   onRefreshData: () => Promise<boolean>;
+  onTokenUpdate?: (nextToken: string) => void;
   onToast: (message: string, type?: ToastType) => void;
   onConfirm: (message: string) => Promise<boolean>;
 }
@@ -32,6 +33,7 @@ export function AdminPanelModal({
   onLogout,
   onSessionExpired,
   onRefreshData,
+  onTokenUpdate,
   onToast,
   onConfirm,
 }: AdminPanelModalProps) {
@@ -117,6 +119,9 @@ export function AdminPanelModal({
         return;
       }
       if (response.ok && res.status === "success") {
+        if (typeof res.token === "string" && onTokenUpdate) {
+          onTokenUpdate(res.token);
+        }
         setNeedsScriptSync(false);
         setScriptPin("");
         onToast(res.message || "Koneksi tulis Google Sheets aktif.", "success");

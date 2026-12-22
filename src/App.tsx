@@ -1313,6 +1313,7 @@ export default function App() {
           onLogout={handleLogout}
           onSessionExpired={handleSessionExpired}
           onRefreshData={() => fetchAllData()}
+          onTokenUpdate={(nextToken) => setAuthToken(nextToken)}
           onToast={showToast}
           onConfirm={showConfirm}
         />

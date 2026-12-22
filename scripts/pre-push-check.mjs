@@ -10,6 +10,7 @@ const ALLOWED_ENV_FILES = new Set([".env.example"]);
 const FORBIDDEN_FILE_PATTERNS = [
   { regex: /^\.env(\..+)?$/i, label: "File environment (.env) tidak boleh di-push" },
   { regex: /^\.kmm-auth\.json$/i, label: "File konfigurasi hash PIN/URL lokal (.kmm-auth.json)" },
+  { regex: /\.gs$/i, label: "File Google Apps Script (.gs) hanya disimpan lokal" },
   { regex: /\.(pem|key|p12|pfx)$/i, label: "File kunci privat / sertifikat" },
 ];
 
