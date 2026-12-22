@@ -1,0 +1,26 @@
+{
+  "id": "/",
+  "name": "KMM Daerah Kra. Barat",
+  "short_name": "KMM Kra. Barat",
+  "description": "Informasi dan koordinasi KMM Daerah Karanganyar Barat.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f4f7fa",
+  "theme_color": "#153f63",
+  "icons": [
+    {
+      "src": "/assets/aistudio/icon-192_17bb65c7.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/aistudio/icon-512_20e6ed26.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

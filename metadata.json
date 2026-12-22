@@ -1,0 +1,6 @@
+{
+  "name": "KMM Daerah Karanganyar Barat",
+  "description": "Pusat informasi dan koordinasi KMM Daerah Karanganyar Barat.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

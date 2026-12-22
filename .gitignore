@@ -1,0 +1,29 @@
+node_modules/
+build/
+dist/
+coverage/
+.DS_Store
+*.log
+.env*
+!.env.example
+.kmm-auth.json
+
+# Backend Apps Script hanya disimpan lokal (tidak ikut di-push ke GitHub)
+apps-script/
+*.gs
+
+# Lindungi file lampiran lama yang berisi URL/kode lama (hanya gambar ikon/logo yang di-push)
+public/assets/aistudio/*.js
+public/assets/aistudio/*.html
+public/assets/aistudio/*.css
+public/assets/aistudio/*.gs
+public/assets/aistudio/*.json
+
+# Kunci privat & sertifikat
+*.pem
+*.key
+*.p12
+*.pfx
+
+apps-script/
+*.gs
